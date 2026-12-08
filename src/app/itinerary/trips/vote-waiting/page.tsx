@@ -12,6 +12,7 @@ import { useVoteSessionPolling } from "@/features/itinerary/hooks/useVoteSession
 import { useItineraryGenerationLockStore, useItineraryFlowStore } from "@/shared/stores";
 import { useItineraryFlowProgress } from "@/features/itinerary/hooks/useItineraryFlowProgress";
 import { useItineraryFlowTimer } from "@/features/itinerary/hooks/useItineraryFlowTimer";
+import { parseTripMemberCount } from "@/features/itinerary/utils/tripFlowParams";
 import { ItineraryFlowCountdown } from "@/features/itinerary/components/ItineraryFlowCountdown";
 import {
   VoteConfirmedModal,
@@ -53,7 +54,7 @@ export default function VoteWaitingPage() {
 function VoteWaitingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const totalSlots = Math.min(6, Math.max(2, Number(searchParams.get("count")) || 6));
+  const totalSlots = parseTripMemberCount(searchParams.get("count"));
   const totalDays = Math.max(1, Number(searchParams.get("days")) || 1);
   const sessionId = searchParams.get("sessionId") ?? "";
   const groupId = searchParams.get("groupId") ?? "";
@@ -264,9 +265,11 @@ function VoteWaitingContent() {
       window.clearTimeout(toastTimer);
       window.clearTimeout(timer);
     };
-    // confirmPlan은 매 렌더마다 새로 만들어져서 참조 자체를 deps에 넣으면 안 됨
+    // confirmPlan은 매 렌더마다 새로 만들어져서 참조 자체를 deps에 넣으면 안 됨.
+    // isHost는 꼭 넣어야 한다 — 새로고침으로 들어오면 투표 현황이 방장 여부보다 먼저 올 수 있는데,
+    // 그때 걸린 타이머는 "방장 아님"으로 끝나서 확정을 호출할 사람이 없어진다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doneCount, totalSlots, winnerPlan]);
+  }, [doneCount, totalSlots, winnerPlan, isHost]);
 
   const handleTiePick = (plan: string) => {
     setSelectedTiePlan(plan);

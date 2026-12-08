@@ -21,6 +21,7 @@ import {
   getFallbackImage,
   toHourMinute,
 } from "@/features/itinerary/utils/scheduleUtils";
+import { isSoloTrip, parseTripMemberCount } from "@/features/itinerary/utils/tripFlowParams";
 import { useIsGroupHost } from "@/features/itinerary/hooks/useIsGroupHost";
 import { useVoteSessionPolling } from "@/features/itinerary/hooks/useVoteSessionPolling";
 import type { components } from "@/shared/api/schema";
@@ -126,6 +127,7 @@ function TripResultContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const count = searchParams.get("count") ?? "6";
+  const isSolo = isSoloTrip(count);
   const days = searchParams.get("days") ?? "3";
   const totalDays = Math.max(1, Number(days) || 3);
   const groupId = searchParams.get("groupId") ?? "";
@@ -236,7 +238,7 @@ function TripResultContent() {
     onConfirmed: (_sessionId, itineraryId, status) =>
       showConfirmedNotice({
         plan: status?.confirmedPlan,
-        reason: getVoteConfirmedReason(status, Math.min(6, Math.max(2, Number(count) || 6))),
+        reason: isSolo ? "solo" : getVoteConfirmedReason(status, parseTripMemberCount(count)),
         itineraryId,
       }),
     onError: () => {
@@ -301,7 +303,10 @@ function TripResultContent() {
   const currentPlan = plans.find((p) => p.id === activePlan) ?? plans[0];
   const isFreeEditPlan = activePlan === "C";
   const reasonText = formatReasonText(
-    currentPlan.summaryReason || "친구들 취향을 분석해서 추천한 일정이에요",
+    currentPlan.summaryReason ||
+      (isSolo
+        ? "내 취향을 분석해서 추천한 일정이에요"
+        : "친구들 취향을 분석해서 추천한 일정이에요"),
   );
 
   const getVoteCount = (plan: Plan) => plan.voteCount + (votedPlan === plan.id ? 1 : 0);
@@ -311,9 +316,15 @@ function TripResultContent() {
   };
 
   const handleVoteConfirm = async () => {
-    if (!voteConfirmPlan) return;
+    if (!voteConfirmPlan || isConfirming) return;
     const planToVote = voteConfirmPlan;
     setVoteConfirmPlan(null);
+    // 혼자면 표를 모을 사람이 없으므로 투표 대기 없이 고른 안으로 바로 확정한다.
+    if (isSolo) {
+      setActivePlan(planToVote);
+      await finalizePlan(planToVote);
+      return;
+    }
     try {
       await itineraryApi.castVote(sessionId, { votedPlan: planToVote });
       setActivePlan(planToVote);
@@ -336,6 +347,11 @@ function TripResultContent() {
 
   const handleFreepassConfirm = async () => {
     setFreepassModal(null);
+    await finalizePlan(activePlan);
+  };
+
+  // 투표 집계 없이 고른 안으로 확정한다(방장 프리패스, 1인 여행).
+  const finalizePlan = async (plan: string) => {
     setIsConfirming(true);
     try {
       // finalize 요청에 숙소/시간까지 함께 실어서 원자적으로 저장한다 — 세션이
@@ -343,7 +359,7 @@ function TripResultContent() {
       // 넘어가버려 숙소 정보가 비어 보이던 race condition을 없애기 위함.
       const newItineraryId = await itineraryApi.finalizeItinerary(sessionId, {
         freePass: true,
-        selectedPlan: activePlan,
+        selectedPlan: plan,
         title: tripName,
         startDate,
         endDate,
@@ -354,7 +370,7 @@ function TripResultContent() {
         ...(accommodationLat ? { accommodationLat: Number(accommodationLat) } : {}),
         ...(accommodationLng ? { accommodationLng: Number(accommodationLng) } : {}),
         // C안(자유 편집형)은 AI가 만든 내용이 없어서, 빈 Day만 일수에 맞게 만들어달라고 명시해야 한다.
-        ...(activePlan === "C"
+        ...(plan === "C"
           ? {
               days: Array.from({ length: totalDays }, (_, i) => ({
                 day: i + 1,
@@ -363,7 +379,11 @@ function TripResultContent() {
             }
           : {}),
       });
-      showConfirmedNotice({ plan: activePlan, reason: "host", itineraryId: newItineraryId });
+      showConfirmedNotice({
+        plan,
+        reason: isSolo ? "solo" : "host",
+        itineraryId: newItineraryId,
+      });
     } catch {
       setToastVariant("error");
       setToastMessage("일정을 확정하지 못했어요. 다시 시도해주세요.");
@@ -416,9 +436,13 @@ function TripResultContent() {
           <div className="relative">
             <div className="flex items-center gap-1.5">
               <span className="font-ssurround font-bold text-lg text-text-heading">
-                마음에 드는 일정에 투표해주세요!
+                {isSolo ? "마음에 드는 일정을 골라주세요!" : "마음에 드는 일정에 투표해주세요!"}
               </span>
-              <button type="button" onClick={() => setShowInfo((v) => !v)} aria-label="투표 안내">
+              <button
+                type="button"
+                onClick={() => setShowInfo((v) => !v)}
+                aria-label={isSolo ? "일정 선택 안내" : "투표 안내"}
+              >
                 <Image src={infoIcon} alt="안내" width={14} height={14} />
               </button>
             </div>
@@ -429,25 +453,35 @@ function TripResultContent() {
                 <div className="absolute left-[60px] top-[calc(100%+8px)] z-20 rounded-[20px] border border-system-navbg bg-gradient-to-b from-system-glassfrom to-system-glassto px-[15px] py-[10px] backdrop-blur-[20px] shadow-xs">
                   <div className="flex flex-col gap-[10px] font-paperlogy text-2xs text-text-primary leading-snug whitespace-nowrap">
                     <p className="font-semibold">
-                      😇 AI가 친구들의 취향을 분석해 3가지 일정을 추천해요.
+                      😇 AI가 {isSolo ? "내" : "친구들의"} 취향을 분석해 3가지 일정을 추천해요.
                     </p>
                     <div className="flex flex-col gap-[6px]">
                       <p className="font-semibold">📌 A안 (취향 집중형)</p>
-                      <p className="pl-5 font-medium">친구들의 취향을 균형 있게 반영한 일정</p>
+                      <p className="pl-5 font-medium">
+                        {isSolo ? "내" : "친구들의"} 취향을 균형 있게 반영한 일정
+                      </p>
                       <p className="font-semibold">📌 B안 (균형 최적형)</p>
-                      <p className="pl-5 font-medium">친구들의 미수집 관광지 위주로 구성한 일정</p>
+                      <p className="pl-5 font-medium">
+                        {isSolo ? "나의" : "친구들의"} 미수집 관광지 위주로 구성한 일정
+                      </p>
                       <p className="font-semibold">📌 C안 (자유 편집형)</p>
                       <p className="pl-5 font-medium">자유롭게 구성할 수 있는 일정</p>
                     </div>
                     <p className="font-medium">
-                      ✅ 마음에 드는 일정에 투표해 최종 일정을 결정해요.
+                      {isSolo
+                        ? "✅ 마음에 드는 일정을 고르면 바로 확정돼요."
+                        : "✅ 마음에 드는 일정에 투표해 최종 일정을 결정해요."}
                     </p>
-                    <p className="font-medium">
-                      ✨ 방장은 투표 결과와 관계없이 원하는 일정을 선택할 수 있어요.
-                    </p>
-                    <p className="font-bold text-sub-coral">
-                      ‼️ 프리패스 사용 시 참가자들의 투표 결과는 반영되지 않아요 ‼️
-                    </p>
+                    {!isSolo && (
+                      <>
+                        <p className="font-medium">
+                          ✨ 방장은 투표 결과와 관계없이 원하는 일정을 선택할 수 있어요.
+                        </p>
+                        <p className="font-bold text-sub-coral">
+                          ‼️ 프리패스 사용 시 참가자들의 투표 결과는 반영되지 않아요 ‼️
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
               </>
@@ -480,14 +514,20 @@ function TripResultContent() {
             <div className="absolute top-[16px] right-[16px] flex flex-col items-center gap-[4px]">
               <button
                 type="button"
-                aria-label={`${activePlan}안에 투표하기`}
+                aria-label={isSolo ? `${activePlan}안 선택하기` : `${activePlan}안에 투표하기`}
                 onClick={() => handlePlanVote(activePlan)}
                 className={cn(
                   "flex items-center justify-center rounded-[10px] p-[5px]",
                   votedPlan === activePlan ? "bg-sub-pink" : "bg-sub-pink/50",
                 )}
               >
-                <Image src={checkIconWhite} alt="투표" width={14} height={14} aria-hidden />
+                <Image
+                  src={checkIconWhite}
+                  alt={isSolo ? "선택" : "투표"}
+                  width={14}
+                  height={14}
+                  aria-hidden
+                />
               </button>
               <div className="flex items-center gap-[2px] font-proup text-sm font-normal leading-none text-sub-pink">
                 <span>♥</span>
@@ -505,7 +545,7 @@ function TripResultContent() {
                   자유 편집형 일정
                 </p>
                 <p className="mt-1 font-paperlogy text-sm font-medium text-sub-darkgray leading-relaxed whitespace-pre-line">
-                  {"친구들과 원하는 장소를 직접 추가해\n자유롭게 일정을 만들어보세요!"}
+                  {`${isSolo ? "" : "친구들과 "}원하는 장소를 직접 추가해\n자유롭게 일정을 만들어보세요!`}
                 </p>
               </Card>
             ) : (
@@ -598,11 +638,13 @@ function TripResultContent() {
           <button
             type="button"
             onClick={
-              isHost
-                ? isFreepassMode
-                  ? () => setFreepassModal("confirm")
-                  : handleFreepass
-                : undefined
+              isSolo
+                ? () => handlePlanVote(activePlan)
+                : isHost
+                  ? isFreepassMode
+                    ? () => setFreepassModal("confirm")
+                    : handleFreepass
+                  : undefined
             }
             disabled={!isHost || isConfirming}
             className={cn(
@@ -624,7 +666,9 @@ function TripResultContent() {
                   aria-hidden
                   className="-translate-y-0.5 brightness-0 invert"
                 />
-                <span>방장 마음대로 프리패스!</span>
+                <span>
+                  {isSolo ? `${activePlan} 일정으로 선택하기` : "방장 마음대로 프리패스!"}
+                </span>
               </>
             )}
           </button>
@@ -635,10 +679,14 @@ function TripResultContent() {
         isOpen={voteConfirmPlan !== null}
         onClose={() => setVoteConfirmPlan(null)}
         icon={<VoteIcon width={28} height={28} className="text-sub-deepblue" aria-hidden />}
-        title="이 일정으로 투표할까요?"
-        description={`${voteConfirmPlan}안에 투표하시겠어요?`}
+        title={isSolo ? "이 일정으로 확정할까요?" : "이 일정으로 투표할까요?"}
+        description={
+          isSolo
+            ? `${voteConfirmPlan}안이 최종 일정으로 확정돼요.`
+            : `${voteConfirmPlan}안에 투표하시겠어요?`
+        }
         cancelText="취소"
-        confirmText="투표하기"
+        confirmText={isSolo ? "확정하기" : "투표하기"}
         onCancel={() => setVoteConfirmPlan(null)}
         onConfirm={handleVoteConfirm}
         className="max-w-[320px] rounded-[28px] px-7 py-9"

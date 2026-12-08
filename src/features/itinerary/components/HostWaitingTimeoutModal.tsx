@@ -14,7 +14,7 @@ import {
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useIsGroupHost } from "../hooks/useIsGroupHost";
 import { useItineraryFlowTimer } from "../hooks/useItineraryFlowTimer";
-import { buildTripResultQuery } from "../utils/tripFlowParams";
+import { buildTripResultQuery, parseTripMemberCount } from "../utils/tripFlowParams";
 
 // 취향분석 대기·투표 대기 타이머가 끝나도 팀원은 방장이 넘겨줄(확정할) 때까지 대기 화면에
 // 머문다. 방장이 대기 화면이 아닌 곳(다른 탭, 아직 스와이프·투표 중 등)에 있으면 시간이 끝난
@@ -91,10 +91,7 @@ function VoteWaitingWatcher({
   const { groupId } = flow;
   const isHost = useIsGroupHost(groupId);
   const [isDismissed, setIsDismissed] = useState(false);
-  const totalSlots = Math.min(
-    6,
-    Math.max(2, Number(new URLSearchParams(flow.query).get("count")) || 6),
-  );
+  const totalSlots = parseTripMemberCount(new URLSearchParams(flow.query).get("count"));
 
   const { data: voteStatus } = useQuery({
     queryKey: itineraryApi.keys.voteStatus(sessionId),

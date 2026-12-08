@@ -11,8 +11,7 @@ import { SpeechBubble, Toast, Button, LoadingState, Modal } from "@/components";
 import { collectionApi, swipeApi } from "@/shared/api/domains";
 import { useItineraryGenerationLockStore } from "@/shared/stores";
 import { useItineraryFlowProgress } from "@/features/itinerary/hooks/useItineraryFlowProgress";
-
-const TOTAL_SLOTS = 6; // mock - 실제로는 searchParams 또는 API
+import { getAfterTasteHref, parseTripMemberCount } from "@/features/itinerary/utils/tripFlowParams";
 
 function SmallAvatar() {
   return (
@@ -43,7 +42,7 @@ export default function TripPersonalityPage() {
 function TripPersonalityContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const totalSlots = Math.min(6, Math.max(2, Number(searchParams.get("count")) || TOTAL_SLOTS));
+  const totalSlots = parseTripMemberCount(searchParams.get("count"));
   const days = searchParams.get("days") ?? "1";
   const groupId = searchParams.get("groupId") ?? "";
   const isGuest = searchParams.get("role") === "guest";
@@ -91,11 +90,13 @@ function TripPersonalityContent() {
         .map((contentId) => ({ contentId, liked: true }));
       if (swipes.length === 0) {
         useItineraryGenerationLockStore.getState().unlock();
-        setToastMessage("이미 도감을 다 채우셨네요! 그룹 일정 생성이 어려울 수 있어요.");
+        setToastMessage(
+          `이미 도감을 다 채우셨네요! ${totalSlots === 1 ? "" : "그룹 "}일정 생성이 어려울 수 있어요.`,
+        );
         return;
       }
       await swipeApi.submitSwipes({ swipes, groupId: groupId || undefined });
-      router.push(`/itinerary/trips/waiting?${forwardParams}`);
+      router.push(getAfterTasteHref(forwardParams));
     } catch {
       useItineraryGenerationLockStore.getState().unlock();
       setToastMessage("좋아요 등록에 실패했어요. 다시 시도해주세요.");
@@ -125,7 +126,7 @@ function TripPersonalityContent() {
         {/* 말풍선 */}
         <SpeechBubble variant="white" tailDirection="bottom" tailCenter>
           <span className="font-dxsubtitles text-md text-text-primary px-2 whitespace-nowrap">
-            친구들이 모두 모였어요!
+            {totalSlots === 1 ? "여행 준비 완료!" : "친구들이 모두 모였어요!"}
           </span>
         </SpeechBubble>
 
@@ -191,9 +192,7 @@ function TripPersonalityContent() {
         confirmVariant="warning"
         icon={<EmergencyIcon width={25} height={25} className="text-sub-coral" aria-hidden />}
         title="시작 전 꼭 확인해주세요!"
-        description={
-          "지금부터 투표가 끝날 때까지\n현재 화면을 유지해주세요.\n중간에 나가도 일정 탭에서 이어서 만들 수 있어요."
-        }
+        description={`지금부터 ${totalSlots === 1 ? "일정이 확정될" : "투표가 끝날"} 때까지\n현재 화면을 유지해주세요.\n중간에 나가도 일정 탭에서 이어서 만들 수 있어요.`}
         cancelText="취소"
         confirmText="확인하고 시작"
         onCancel={() => setPendingStart(null)}

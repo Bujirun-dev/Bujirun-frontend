@@ -17,6 +17,13 @@ export function joinGroup(body: OpBody<"join">) {
   return apiClient.post<OpResponse<"join">>("/api/groups/join", body).then((res) => unwrap(res));
 }
 
+// 방장이 모집을 마감하고 지금 모인 인원으로 시작한다(정원이 현재 인원으로 바뀐다).
+export function startWithCurrentMembers(groupId: string) {
+  return apiClient
+    .post<OpResponse<"create_2">>(`/api/groups/${groupId}/start`)
+    .then((res) => unwrap(res));
+}
+
 export function getMyGroups() {
   return apiClient.get<OpResponse<"myGroups">>("/api/groups/me").then((res) => unwrap(res));
 }

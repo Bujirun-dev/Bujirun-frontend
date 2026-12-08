@@ -2,12 +2,15 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import EmergencyIcon from "@/assets/icons/itinerary/emergency-on.svg?svgr";
 import { ParticipantAvatarGrid, ShareInviteModal } from "@/features/itinerary/components";
 import { groupApi, userApi } from "@/shared/api/domains";
-import { LoadingState, Toast } from "@/components";
+import { Button, LoadingState, Modal, Toast } from "@/components";
+import { useIsGroupHost } from "@/features/itinerary/hooks/useIsGroupHost";
 import { useItineraryFlowProgress } from "@/features/itinerary/hooks/useItineraryFlowProgress";
-import { formatTripPeriod } from "@/shared/utils";
+import { parseTripMemberCount } from "@/features/itinerary/utils/tripFlowParams";
+import { formatTripPeriod, getErrorMessage } from "@/shared/utils";
 
 function PageLoadingFallback() {
   return (
@@ -28,7 +31,6 @@ export default function TripInvitePage() {
 function TripInviteContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const totalSlots = Math.min(6, Math.max(2, Number(searchParams.get("count")) || 6));
   const days = searchParams.get("days") ?? "1";
   const groupId = searchParams.get("groupId") ?? "";
   const inviteCode = searchParams.get("inviteCode") ?? "";
@@ -44,6 +46,11 @@ function TripInviteContent() {
   const role = searchParams.get("role") === "guest" ? "guest" : "host";
   useItineraryFlowProgress("invite", searchParams.toString(), groupId, { tripName });
 
+  const queryClient = useQueryClient();
+  const isHost = useIsGroupHost(groupId);
+  const [showStartConfirm, setShowStartConfirm] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showExitWarning, setShowExitWarning] = useState(role === "host");
 
@@ -54,6 +61,34 @@ function TripInviteContent() {
     refetchInterval: 3000,
   });
   const joinedCount = Math.max(1, members?.length ?? 1);
+
+  // 방장이 "지금 인원으로 시작하기"를 누르면 서버의 정원이 줄어든다. 먼저 들어온 친구도 같은
+  // 값을 보고 함께 넘어가도록, 링크에 담긴 count보다 서버의 정원을 우선한다.
+  const { data: myGroups } = useQuery({
+    queryKey: groupApi.keys.mine(),
+    queryFn: groupApi.getMyGroups,
+    enabled: !!groupId,
+    refetchInterval: 3000,
+  });
+  const maxMembers = myGroups?.find((group) => group.id === groupId)?.maxMembers;
+  const totalSlots = maxMembers ?? parseTripMemberCount(searchParams.get("count"));
+
+  const handleStartNow = async () => {
+    setShowStartConfirm(false);
+    setIsStarting(true);
+    try {
+      await groupApi.startWithCurrentMembers(groupId);
+      // 최신 정원과 멤버를 받아오면 아래의 "전원 모임" 처리가 다음 단계로 넘긴다.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupApi.keys.mine() }),
+        queryClient.invalidateQueries({ queryKey: groupApi.keys.members(groupId) }),
+      ]);
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, "일정을 시작하지 못했어요. 다시 시도해주세요."));
+    } finally {
+      setIsStarting(false);
+    }
+  };
 
   const { data: myProfile } = useQuery({
     queryKey: userApi.keys.me(),
@@ -153,7 +188,33 @@ function TripInviteContent() {
         >
           친구 초대하기
         </button>
+
+        {/* 친구가 다 모이지 않아도 방장은 지금 모인 인원으로 시작할 수 있다 */}
+        {isHost && joinedCount < totalSlots && (
+          <div className="mt-5 flex w-full flex-col items-center gap-2">
+            <Button
+              variant="primary"
+              onClick={() => setShowStartConfirm(true)}
+              disabled={isStarting}
+            >
+              {isStarting ? "시작하는 중..." : "지금 인원으로 시작하기"}
+            </Button>
+          </div>
+        )}
       </div>
+
+      <Modal
+        isOpen={showStartConfirm}
+        onClose={() => setShowStartConfirm(false)}
+        confirmVariant="warning"
+        icon={<EmergencyIcon width={25} height={25} className="text-sub-coral" aria-hidden />}
+        title="지금 인원으로 시작할까요?"
+        description={`${joinedCount === 1 ? "혼자" : `지금 모인 ${joinedCount}명이`} 일정을 만들어요.\n시작하면 친구를 더 초대할 수 없어요.`}
+        cancelText="더 기다리기"
+        confirmText="시작하기"
+        onCancel={() => setShowStartConfirm(false)}
+        onConfirm={handleStartNow}
+      />
 
       <ShareInviteModal
         isOpen={showShareModal}
@@ -164,6 +225,12 @@ function TripInviteContent() {
         inviteUrl={inviteUrl}
       />
 
+      <Toast
+        isVisible={errorMessage !== null}
+        onHide={() => setErrorMessage(null)}
+        message={errorMessage ?? ""}
+        variant="error"
+      />
       <Toast
         isVisible={showExitWarning}
         onHide={() => setShowExitWarning(false)}
