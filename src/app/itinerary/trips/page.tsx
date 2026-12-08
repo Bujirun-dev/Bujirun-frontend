@@ -9,11 +9,14 @@ import { PageCard, Toast, EmptyState, BackButton } from "@/components";
 import { TripCard, TripEditModal, TripDeleteModal, TripDeleteToast } from "@/features/itinerary";
 import { ItineraryFlowResumeBanner, TripListSkeleton } from "@/features/itinerary/components";
 import type { Trip } from "@/features/itinerary";
-import { itineraryApi } from "@/shared/api/domains";
+import { groupApi, itineraryApi } from "@/shared/api/domains";
 import { getErrorMessage } from "@/shared/utils";
 import { toHourMinute } from "@/features/itinerary/utils/scheduleUtils";
 
-type ModalState = { type: "edit"; trip: Trip } | { type: "delete"; trip: Trip } | null;
+type ModalState =
+  | { type: "edit"; trip: Trip }
+  | { type: "delete"; trip: Trip; isLastMember: boolean }
+  | null;
 
 // apiTime이 없으면(옛날 트립 등 아직 시간이 저장 안 된 경우에만) 00:00으로 대체한다 —
 // 실제 저장된 시간이 있는데 여기서 무시하고 00:00을 보여주면, 사용자가 이름/날짜만
@@ -127,11 +130,29 @@ export default function TripsPage() {
   );
 
   const handleDelete = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const trip = trips.find((t) => t.id === id);
-      if (trip) setModal({ type: "delete", trip });
+      if (!trip) return;
+      const { groupId } = trip;
+      if (!groupId) {
+        setModal({ type: "delete", trip, isLastMember: true });
+        return;
+      }
+
+      try {
+        // 마지막 한 명이 나가면 서버에서 일정까지 삭제된다(1인 여행 포함). "일정은 유지된다"고
+        // 잘못 안내하지 않도록 모달을 열기 직전의 멤버 수로 문구를 정한다.
+        const members = await queryClient.fetchQuery({
+          queryKey: groupApi.keys.members(groupId),
+          queryFn: () => groupApi.getGroupMembers(groupId),
+          staleTime: 0,
+        });
+        setModal({ type: "delete", trip, isLastMember: members.length <= 1 });
+      } catch {
+        setErrorMessage("여행 정보를 불러오지 못했어요. 다시 시도해주세요.");
+      }
     },
-    [trips],
+    [queryClient, trips],
   );
 
   const handleEditConfirm = useCallback(
@@ -228,12 +249,13 @@ export default function TripsPage() {
   const handleDeleteConfirm = useCallback(async () => {
     if (modal?.type !== "delete") return;
     const { id: tripId, groupId } = modal.trip;
+    const { isLastMember } = modal;
     setModal(null);
     try {
       // 그룹 일정은 다른 참여자의 일정에 영향을 주지 않도록 삭제가 아닌 나가기로 처리한다.
       if (groupId) {
         await itineraryApi.leaveItinerary(tripId);
-        setCompletedAction("leave");
+        setCompletedAction(isLastMember ? "delete" : "leave");
       } else {
         await itineraryApi.deleteItinerary(tripId);
         setCompletedAction("delete");
@@ -242,7 +264,7 @@ export default function TripsPage() {
       setErrorMessage(
         getErrorMessage(
           error,
-          groupId
+          groupId && !isLastMember
             ? "여행 일정에서 나가지 못했어요. 다시 시도해주세요."
             : "여행 삭제에 실패했어요. 다시 시도해주세요.",
         ),
@@ -349,7 +371,7 @@ export default function TripsPage() {
         <TripDeleteModal
           isOpen
           tripName={modal.trip.name}
-          isGroupTrip={Boolean(modal.trip.groupId)}
+          isGroupTrip={!modal.isLastMember}
           onClose={closeModal}
           onConfirm={handleDeleteConfirm}
         />

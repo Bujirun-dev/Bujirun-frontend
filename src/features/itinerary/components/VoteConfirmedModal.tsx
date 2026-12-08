@@ -8,7 +8,8 @@ import type { components } from "@/shared/api/schema";
 type VoteStatusResponse = components["schemas"]["VoteStatusResponse"];
 
 // 전원 투표로 최다 득표안이 정해졌는지, 방장이 골라서(시간 종료·동률·프리패스) 정했는지.
-export type VoteConfirmedReason = "vote" | "host";
+// solo는 1인 여행이라 본인이 고른 안으로 바로 확정한 경우.
+export type VoteConfirmedReason = "vote" | "host" | "solo";
 
 export interface VoteConfirmedNotice {
   plan?: string;
@@ -38,6 +39,7 @@ export function getVoteConfirmedReason(
 
 function getDescription({ plan, reason }: VoteConfirmedNotice) {
   if (!plan) return "일정 화면으로 넘어갈게요.";
+  if (reason === "solo") return `${plan}안으로 일정을 확정했어요.\n일정 화면으로 넘어갈게요.`;
   return reason === "vote"
     ? `모두 투표해서 ${plan}안이 최다 득표로 선택됐어요.\n일정 화면으로 넘어갈게요.`
     : `방장이 ${plan}안으로 확정했어요.\n일정 화면으로 넘어갈게요.`;

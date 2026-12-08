@@ -19,6 +19,7 @@ import {
 } from "./TripDateTimePicker";
 import { AccommodationSearchField } from "./AccommodationSearchField";
 import type { AccommodationPlace } from "./AccommodationSearchField";
+import { MAX_TRIP_MEMBERS, MIN_TRIP_MEMBERS } from "../utils/tripFlowParams";
 import { cn, getErrorMessage } from "@/shared/utils";
 import { groupApi } from "@/shared/api/domains";
 
@@ -38,7 +39,8 @@ export function TripSetupForm() {
   const [tripName, setTripName] = useState("");
   const [startDate, setStartDate] = useState(DEFAULTS.start);
   const [endDate, setEndDate] = useState(DEFAULTS.end);
-  const [friendCount, setFriendCount] = useState(2);
+  const [friendCount, setFriendCount] = useState(MIN_TRIP_MEMBERS);
+  const isSolo = friendCount === 1;
   const [accommodation, setAccommodation] = useState<AccommodationPlace | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -120,7 +122,9 @@ export function TripSetupForm() {
             }
           : {}),
       });
-      router.push(`/itinerary/trips/invite?${params.toString()}`);
+      // 혼자 가는 여행은 초대할 친구가 없으므로 바로 취향분석으로 간다.
+      const nextStep = isSolo ? "personality" : "invite";
+      router.push(`/itinerary/trips/${nextStep}?${params.toString()}`);
     } catch (error) {
       setToastMessage(getErrorMessage(error, "여행을 만들지 못했어요. 다시 시도해주세요."));
     } finally {
@@ -232,9 +236,16 @@ export function TripSetupForm() {
       <section className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <FriendsIcon width={14} height={14} aria-hidden />
-          <span className="font-ssurround font-bold text-md text-text-heading">친구 수</span>
+          <span className="font-ssurround font-bold text-md text-text-heading">
+            {isSolo ? "여행 인원" : "친구 수"}
+          </span>
         </div>
-        <Counter value={friendCount} onChange={setFriendCount} min={2} max={6} />
+        <Counter
+          value={friendCount}
+          onChange={setFriendCount}
+          min={MIN_TRIP_MEMBERS}
+          max={MAX_TRIP_MEMBERS}
+        />
       </section>
 
       {/* 친구 초대하기 버튼 */}
@@ -249,7 +260,7 @@ export function TripSetupForm() {
             : "border-2 border-main-blue text-main-blue bg-transparent",
         )}
       >
-        {isCreating ? "생성 중..." : "친구 초대하기"}
+        {isCreating ? "생성 중..." : isSolo ? "일정 만들기" : "친구 초대하기"}
       </button>
 
       <Toast

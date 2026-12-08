@@ -11,7 +11,10 @@ import { useIsGroupHost } from "@/features/itinerary/hooks/useIsGroupHost";
 import { useItineraryFlowProgress } from "@/features/itinerary/hooks/useItineraryFlowProgress";
 import { useItineraryFlowTimer } from "@/features/itinerary/hooks/useItineraryFlowTimer";
 import { ItineraryFlowCountdown } from "@/features/itinerary/components/ItineraryFlowCountdown";
-import { buildTripResultQuery } from "@/features/itinerary/utils/tripFlowParams";
+import {
+  buildTripResultQuery,
+  parseTripMemberCount,
+} from "@/features/itinerary/utils/tripFlowParams";
 
 function PageLoadingFallback() {
   return <LoadingState />;
@@ -28,7 +31,7 @@ export default function TripWaitingPage() {
 function TripWaitingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const totalSlots = Math.min(6, Math.max(2, Number(searchParams.get("count")) || 6));
+  const totalSlots = parseTripMemberCount(searchParams.get("count"));
   const groupId = searchParams.get("groupId") ?? "";
   const forwardParams = buildTripResultQuery(searchParams);
 

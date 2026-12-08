@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import EmergencyIcon from "@/assets/icons/itinerary/emergency-on.svg?svgr";
 import { navigationItems } from "@/shared/constants/navigation";
-import { useItineraryGenerationLockStore } from "@/shared/stores";
+import { isSoloTrip } from "@/features/itinerary/utils/tripFlowParams";
+import { useItineraryFlowStore, useItineraryGenerationLockStore } from "@/shared/stores";
 
 // 화면에 들어오는 것만으로 잠기는 라우트 — 이 단계부터는 이미 생성이 시작돼 있어서
 // 다른 사람들이 내 진행을 기다리는 상태다.
@@ -83,6 +84,9 @@ export function BottomNavigation() {
   const isGenerationLocked = useItineraryGenerationLockStore((state) => state.isLocked);
   const lockGeneration = useItineraryGenerationLockStore((state) => state.lock);
   const unlockGeneration = useItineraryGenerationLockStore((state) => state.unlock);
+  const isSolo = useItineraryFlowStore(
+    (state) => !!state.flow && isSoloTrip(new URLSearchParams(state.flow.query).get("count")),
+  );
 
   const isOnWorkflowRoute = LOCKED_WORKFLOW_ROUTES.some((route) => pathname.startsWith(route));
   const isOnLockHonoringRoute =
@@ -174,7 +178,9 @@ export function BottomNavigation() {
         icon={<EmergencyIcon width={25} height={25} className="text-sub-coral" aria-hidden />}
         title="일정 생성 중이에요!"
         description={
-          '지금 나가면 친구들이 기다릴 수 있어요.\n나가더라도 일정 탭에서 "이어서 만들기"로\n같은 자리로 돌아올 수 있어요.'
+          isSolo
+            ? '아직 일정이 완성되지 않았어요.\n나가더라도 일정 탭에서 "이어서 만들기"로\n같은 자리로 돌아올 수 있어요.'
+            : '지금 나가면 친구들이 기다릴 수 있어요.\n나가더라도 일정 탭에서 "이어서 만들기"로\n같은 자리로 돌아올 수 있어요.'
         }
         footer={
           <div className="flex w-full flex-col gap-2">
