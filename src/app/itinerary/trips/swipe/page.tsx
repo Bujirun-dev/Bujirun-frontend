@@ -9,6 +9,7 @@ import { collectionApi, swipeApi } from "@/shared/api/domains";
 import { getFallbackImage } from "@/features/itinerary/utils/scheduleUtils";
 import { EmptyState, LoadingBoundary, LoadingState, Toast } from "@/components";
 import { useItineraryFlowProgress } from "@/features/itinerary/hooks/useItineraryFlowProgress";
+import { getAfterTasteHref } from "@/features/itinerary/utils/tripFlowParams";
 
 const SWIPE_THRESHOLD = 80;
 const SWIPE_ANIMATION_MS = 300;
@@ -120,7 +121,7 @@ function TripSwipeContent() {
             swipes: swipesRef.current,
             groupId: groupId || undefined,
           });
-          router.push(`/itinerary/trips/waiting?${forwardParams}`);
+          router.push(getAfterTasteHref(forwardParams));
         } catch {
           // 마지막 선택을 되돌려 같은 카드를 다시 제출할 수 있게 한다.
           swipesRef.current.pop();

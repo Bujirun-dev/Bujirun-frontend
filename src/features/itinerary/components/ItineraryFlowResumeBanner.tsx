@@ -12,6 +12,7 @@ import {
   useItineraryFlowStore,
   useItineraryGenerationLockStore,
 } from "@/shared/stores";
+import { isSoloTrip } from "../utils/tripFlowParams";
 
 function subscribeToFlowHydration(onChange: () => void) {
   return useItineraryFlowStore.persist.onFinishHydration(onChange);
@@ -63,6 +64,8 @@ export function ItineraryFlowResumeBanner() {
   }, [flow, clearFlow]);
 
   if (!isHydrated || !flow || isItineraryFlowExpired(flow)) return null;
+
+  const isSolo = isSoloTrip(new URLSearchParams(flow.query).get("count"));
 
   // 내가 빠져 있는 동안 남은 사람들끼리 이미 확정했을 수 있다. 그때 저장된 단계로 되돌리면
   // 새 투표 세션이 만들어져 그룹이 갈라지거나, 이미 끝난 대기 화면에 다시 갇힌다.
@@ -123,7 +126,11 @@ export function ItineraryFlowResumeBanner() {
     setShowGiveUpConfirm(false);
     clearFlow();
     unlockGeneration();
-    setToastMessage("만들던 일정을 그만뒀어요. 초대 링크로 다시 들어올 수 있어요.");
+    setToastMessage(
+      isSolo
+        ? "만들던 일정을 그만뒀어요."
+        : "만들던 일정을 그만뒀어요. 초대 링크로 다시 들어올 수 있어요.",
+    );
   };
 
   return (
@@ -132,7 +139,10 @@ export function ItineraryFlowResumeBanner() {
         <p className="font-ssurround text-md font-bold text-sub-deepblue">만들던 일정이 있어요!</p>
         <p className="mt-1 font-paperlogy text-sm font-normal text-text-primary">
           {flow.tripName ? `${flow.tripName} · ` : ""}
-          {STEP_LABELS[flow.step] ?? "일정 생성"} 단계에서 멈췄어요.
+          {isSolo && flow.step === "result"
+            ? "일정 선택"
+            : (STEP_LABELS[flow.step] ?? "일정 생성")}{" "}
+          단계에서 멈췄어요.
         </p>
         <div className="mt-3 flex gap-2">
           <Button variant="primary" onClick={handleResume} disabled={isResuming}>
@@ -151,7 +161,9 @@ export function ItineraryFlowResumeBanner() {
         icon={<EmergencyIcon width={25} height={25} className="text-sub-coral" aria-hidden />}
         title="그만둘까요?"
         description={
-          "친구들이 아직 기다리고 있을 수 있어요.\n그만두면 이 안내가 사라지지만,\n초대 링크로는 다시 들어올 수 있어요."
+          isSolo
+            ? "그만두면 이 안내가 사라지고,\n만들던 일정을 이어서 만들 수 없어요."
+            : "친구들이 아직 기다리고 있을 수 있어요.\n그만두면 이 안내가 사라지지만,\n초대 링크로는 다시 들어올 수 있어요."
         }
         cancelText="이어서 만들기"
         confirmText="그만두기"
